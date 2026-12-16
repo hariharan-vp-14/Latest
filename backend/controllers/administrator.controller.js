@@ -2,9 +2,11 @@ const administratorModel = require("../models/administratormodel");
 const administratorService = require("../services/administrator.services");
 const { sendPasswordResetMail, sendWelcomeEmail } = require("../services/email.services");
 const RefreshToken = require("../models/refreshToken.model");
+const blackListTokenModel = require("../models/blacklistToken.model");
 const { generateAccessToken, generateRefreshToken } = require("../utils/token");
 const { validationResult } = require("express-validator");
 const crypto = require("crypto");
+const jwt = require("jsonwebtoken");
 
 /* =================================================
    REGISTER ADMINISTRATOR
@@ -51,12 +53,12 @@ module.exports.registerAdministrator = async (req, res) => {
   // Generate tokens
   const accessToken = generateAccessToken({
     _id: admin._id,
-    role: "Administrator"
+    role: "administrator"
   });
 
   const refreshToken = generateRefreshToken({
     _id: admin._id,
-    role: "Administrator"
+    role: "administrator"
   });
 
   // Store refresh token in database
@@ -77,7 +79,7 @@ module.exports.registerAdministrator = async (req, res) => {
   const adminResponse = admin.toObject();
   delete adminResponse.password;
   // Add role to response for consistency with frontend
-  adminResponse.role = 'Administrator';
+  adminResponse.role = "admin";
 
   res.status(201).json({
     accessToken,
@@ -114,12 +116,12 @@ module.exports.loginAdministrator = async (req, res) => {
     // Generate tokens
     const accessToken = generateAccessToken({
       _id: admin._id,
-      role: "Administrator"
+      role: "administrator"
     });
 
     const refreshToken = generateRefreshToken({
       _id: admin._id,
-      role: "Administrator"
+      role: "administrator"
     });
 
     // Store refresh token in database
@@ -143,14 +145,14 @@ module.exports.loginAdministrator = async (req, res) => {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
-      sameSite: 'lax'
+      maxAge: 7 * 24 * 60 * 60 * 1000
     });
 
     // Remove password from response
     const adminResponse = admin.toObject();
     delete adminResponse.password;
     // Add role to response for consistency with frontend
-    adminResponse.role = 'Administrator';
+    adminResponse.role = "admin";
 
     res.status(200).json({ accessToken, user: adminResponse });
   } catch (err) {
@@ -178,6 +180,11 @@ module.exports.refreshAccessToken = async (req, res) => {
       return res.status(401).json({ success: false, message: "Token expired" });
     }
 
+    const payload = jwt.verify(token, process.env.JWT_REFRESH_SECRET);
+    if (payload.role !== "administrator" || String(payload._id) !== String(storedToken.userId)) {
+      return res.status(403).json({ success: false, message: "Invalid refresh token" });
+    }
+
     const admin = await administratorModel.findById(storedToken.userId);
     if (!admin) {
       return res.status(401).json({ success: false, message: "Administrator not found" });
@@ -185,13 +192,13 @@ module.exports.refreshAccessToken = async (req, res) => {
 
     const accessToken = generateAccessToken({
       _id: admin._id,
-      role: "Administrator"
+      role: "administrator"
     });
 
     // 🔄 Generate new refresh token to extend session
     const newRefreshToken = generateRefreshToken({
       _id: admin._id,
-      role: "Administrator"
+      role: "administrator"
     });
 
     // Update refresh token in database
@@ -215,7 +222,7 @@ module.exports.refreshAccessToken = async (req, res) => {
     const adminResponse = admin.toObject();
     delete adminResponse.password;
     // Add role to response for consistency with frontend
-    adminResponse.role = 'Administrator';
+    adminResponse.role = "admin";
 
     res.status(200).json({
       success: true,
@@ -303,34 +310,40 @@ module.exports.getAdministratorProfile = async (req, res) => {
 ================================================= */
 module.exports.updateAdministratorProfile = async (req, res) => {
   const { fullname, email } = req.body;
-
-  const admin = req.user;
-
+  const updates = {};
   if (fullname) {
-    admin.firstname = fullname.firstname;
-    admin.lastname = fullname.lastname;
+    updates.fullname = {
+      firstname: fullname.firstname,
+      lastname: fullname.lastname,
+    };
   }
-  if (email) {
-    admin.email = email;
+  if (email) updates.email = email;
+
+  const admin = await administratorModel.findByIdAndUpdate(req.user.id, updates, {
+    new: true,
+    runValidators: true,
+  }).select("-password");
+
+  if (!admin) {
+    return res.status(404).json({ message: "Administrator not found" });
   }
 
-  await admin.save();
-
-  res.json({ user: admin });
+  res.json({ user: { ...admin.toObject(), role: "admin" } });
 };
 
 /* =================================================
    LOGOUT ADMINISTRATOR
 ================================================= */
 module.exports.logoutAdministrator = async (req, res) => {
-  const token =
-    req.cookies?.token || req.headers.authorization?.split(" ")[1];
-
-  if (token) {
-    await blackListTokenModel.create({ token });
+  const refreshToken = req.cookies?.refreshToken;
+  if (refreshToken) {
+    await RefreshToken.deleteOne({ token: refreshToken, userModel: "Administrator" });
+  }
+  if (req.accessToken) {
+    await blackListTokenModel.create({ token: req.accessToken });
   }
 
-  res.clearCookie("token");
+  res.clearCookie("refreshToken");
 
   res.status(200).json({ message: "Logged out successfully" });
 };

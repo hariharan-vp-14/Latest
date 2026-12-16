@@ -1,8 +1,7 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { Menu, X, LogOut, Settings, User, Calendar, Plus, CheckCircle } from 'lucide-react';
-import logo from '../assets/talentconnect-logo.svg';
 
 export const Header = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -13,17 +12,24 @@ export const Header = () => {
 
   const scrollToSection = useCallback((sectionId) => {
     setMobileMenuOpen(false);
+    setUserMenuOpen(false);
     if (location.pathname === '/') {
       const el = document.getElementById(sectionId);
       if (el) el.scrollIntoView({ behavior: 'smooth' });
     } else {
-      navigate('/');
-      setTimeout(() => {
-        const el = document.getElementById(sectionId);
-        if (el) el.scrollIntoView({ behavior: 'smooth' });
-      }, 100);
+      navigate({ pathname: '/', hash: `#${sectionId}` });
     }
   }, [location.pathname, navigate]);
+
+  useEffect(() => {
+    if (!location.hash) return undefined;
+
+    const frame = requestAnimationFrame(() => {
+      document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: 'smooth' });
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [location.pathname, location.hash]);
 
   const handleLogout = () => {
     logout();
@@ -39,7 +45,7 @@ export const Header = () => {
           {/* Logo */}
           <Link to="/" className="flex items-center gap-2.5 group">
             <img
-              src={logo}
+              src="/Takent.png"
               alt="TalentConnect Pro"
               className="h-9 w-9 rounded-lg object-contain transition-transform duration-200 group-hover:scale-105"
             />
@@ -47,7 +53,7 @@ export const Header = () => {
           </Link>
 
           {/* Desktop Navigation */}
-          <nav className="hidden md:flex items-center gap-1">
+          <nav className="hidden lg:flex items-center gap-1">
             <Link to="/" className="px-3 py-2 text-sm font-medium text-gray-600 hover:text-blue-600 hover:bg-blue-50/60 rounded-lg transition-all duration-200">
               Home
             </Link>
@@ -65,6 +71,12 @@ export const Header = () => {
             </button>
             {isAuthenticated && (
               <>
+                {userRole === 'user' && (
+                  <Link to="/events" className="px-3 py-2 text-sm font-medium text-gray-600 hover:text-blue-600 hover:bg-blue-50/60 rounded-lg transition-all duration-200 flex items-center gap-1.5">
+                    <Calendar size={15} />
+                    Events
+                  </Link>
+                )}
                 {userRole === 'host' && (
                   <>
                     <Link to="/host/events" className="px-3 py-2 text-sm font-medium text-gray-600 hover:text-blue-600 hover:bg-blue-50/60 rounded-lg transition-all duration-200 flex items-center gap-1.5">
@@ -89,7 +101,7 @@ export const Header = () => {
           </nav>
 
           {/* Desktop Right Section */}
-          <div className="hidden md:flex items-center gap-3">
+          <div className="hidden lg:flex items-center gap-3">
             {isAuthenticated ? (
               <div className="flex items-center gap-3 pl-4 border-l border-gray-200">
                 <div className="text-right hidden sm:block">
@@ -150,9 +162,12 @@ export const Header = () => {
           </div>
 
           {/* Mobile Menu Button */}
-          <div className="md:hidden flex items-center gap-2">
+          <div className="lg:hidden flex items-center gap-2">
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileMenuOpen}
+              aria-controls="mobile-navigation"
               className="p-2 hover:bg-gray-200 rounded-lg transition"
             >
               {mobileMenuOpen ? <X size={24} /> : <Menu size={24} />}
@@ -162,7 +177,7 @@ export const Header = () => {
 
         {/* Mobile Menu */}
         {mobileMenuOpen && (
-          <nav className="md:hidden pb-4 space-y-1 bg-white rounded-xl p-2 mb-3 shadow-lg border border-gray-100">
+          <nav id="mobile-navigation" className="lg:hidden pb-4 space-y-1 bg-white rounded-xl p-2 mb-3 shadow-lg border border-gray-100">
             <Link to="/" onClick={() => setMobileMenuOpen(false)} className="block px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-blue-50 hover:text-blue-600 rounded-lg transition-all duration-150">
               Home
             </Link>
@@ -180,6 +195,11 @@ export const Header = () => {
             </button>
             {isAuthenticated && (
               <>
+                {userRole === 'user' && (
+                  <Link to="/events" onClick={() => setMobileMenuOpen(false)} className="flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-blue-50 hover:text-blue-600 rounded-lg transition-all duration-150">
+                    <Calendar size={15} /> Events
+                  </Link>
+                )}
                 {userRole === 'host' && (
                   <>
                     <Link to="/host/events" onClick={() => setMobileMenuOpen(false)} className="flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-blue-50 hover:text-blue-600 rounded-lg transition-all duration-150">
@@ -438,7 +458,7 @@ export const Footer = () => {
 
 export const Layout = ({ children }) => {
   return (
-    <div className="flex flex-col min-h-screen bg-gray-50">
+    <div className="app-shell flex flex-col min-h-screen bg-gray-50">
       <Header />
       <main className="flex-1">
         {children}

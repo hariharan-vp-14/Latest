@@ -2,6 +2,7 @@ const hostModel = require("../models/hostmodel");
 const hostService = require("../services/host.services");
 const { sendPasswordResetMail, sendWelcomeEmail } = require("../services/email.services");
 const RefreshToken = require("../models/refreshToken.model");
+const blackListTokenModel = require("../models/blacklistToken.model");
 const { generateAccessToken, generateRefreshToken } = require("../utils/token");
 const { validationResult } = require("express-validator");
 const crypto = require("crypto");
@@ -279,9 +280,12 @@ module.exports.updateHostProfile = async (req, res) => {
 /* ================= LOGOUT ================= */
 module.exports.logoutHost = async (req, res) => {
   try {
-    const token = req.cookies.refreshToken;
-    if (token) {
-      await RefreshToken.deleteOne({ token });
+    const refreshToken = req.cookies.refreshToken;
+    if (refreshToken) {
+      await RefreshToken.deleteOne({ token: refreshToken, userModel: "Host" });
+    }
+    if (req.accessToken) {
+      await blackListTokenModel.create({ token: req.accessToken });
     }
 
     res.clearCookie("refreshToken", {
@@ -304,7 +308,7 @@ module.exports.refreshAccessToken = async (req, res) => {
       return res.status(401).json({ success: false, message: "Refresh token missing" });
     }
 
-    const storedToken = await RefreshToken.findOne({ token });
+    const storedToken = await RefreshToken.findOne({ token, userModel: "Host" });
     if (!storedToken) {
       return res.status(403).json({ success: false, message: "Invalid refresh token" });
     }
@@ -313,6 +317,9 @@ module.exports.refreshAccessToken = async (req, res) => {
       token,
       process.env.JWT_REFRESH_SECRET
     );
+    if (payload.role !== "host" || String(payload._id) !== String(storedToken.userId)) {
+      return res.status(403).json({ success: false, message: "Invalid refresh token" });
+    }
 
     // Fetch the host with the ID from the token
     const host = await hostModel.findById(payload._id).select("-password");

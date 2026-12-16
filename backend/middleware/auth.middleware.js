@@ -2,6 +2,13 @@ const jwt = require("jsonwebtoken");
 const blacklistTokenModel = require("../models/blacklistToken.model");
 const hostModel = require("../models/hostmodel");
 const administratorModel = require("../models/administratormodel");
+const userModel = require("../models/user.model");
+
+const roleModels = {
+  host: hostModel,
+  administrator: administratorModel,
+  user: userModel,
+};
 
 /* =================================================
    UNIFIED AUTH MIDDLEWARE (FIXED EXPORT)
@@ -40,33 +47,26 @@ const authMiddleware = async (req, res, next) => {
       return res.status(401).json({ message: "Invalid token" });
     }
 
-    let user = null;
+    const role = decoded.role?.toLowerCase();
+    const Model = roleModels[role];
 
-    // Host check
-    user = await hostModel.findById(decoded._id);
-    if (user) {
-      req.user = {
-        id: user._id,
-        role: "host",
-        email: user.email,
-        fullname: user.fullname,
-      };
-      return next();
+    if (!Model || !decoded._id) {
+      return res.status(401).json({ message: "Unauthorized role" });
     }
 
-    // Administrator check
-    user = await administratorModel.findById(decoded._id);
-    if (user) {
-      req.user = {
-        id: user._id,
-        role: "administrator",
-        email: user.email,
-        fullname: user.fullname,
-      };
-      return next();
+    const user = await Model.findById(decoded._id).select("-password");
+    if (!user) {
+      return res.status(401).json({ message: "Unauthorized user" });
     }
 
-    return res.status(401).json({ message: "Unauthorized user" });
+    req.user = {
+      id: user._id,
+      role,
+      email: user.email,
+      fullname: user.fullname,
+    };
+    req.accessToken = token;
+    return next();
   } catch (err) {
     console.error("Auth middleware error:", err.message);
     return res.status(401).json({ message: "Unauthorized" });

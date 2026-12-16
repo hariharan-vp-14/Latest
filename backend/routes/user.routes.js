@@ -4,6 +4,7 @@ const { body, validationResult } = require("express-validator");
 
 // ✅ FIX: destructure middleware correctly
 const { authMiddleware } = require("../middleware/auth.middleware");
+const roleMiddleware = require("../middleware/role.middleware");
 
 const router = express.Router();
 
@@ -93,12 +94,12 @@ router.post(
 );
 
 /* ================= USER PROFILE ================= */
-router.get("/profile", authMiddleware, userController.getUserProfile);
+router.get("/profile", authMiddleware, roleMiddleware("user"), userController.getUserProfile);
 
 /* ================= UPDATE PROFILE ================= */
-router.put("/profile", authMiddleware, userController.updateUserProfile);
+router.put("/profile", authMiddleware, roleMiddleware("user"), userController.updateUserProfile);
 
 /* ================= LOGOUT ================= */
-router.get("/logout", userController.logoutUser);
+router.get("/logout", authMiddleware, roleMiddleware("user"), userController.logoutUser);
 
 module.exports = router;

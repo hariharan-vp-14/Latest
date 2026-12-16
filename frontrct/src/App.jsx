@@ -41,7 +41,7 @@ const ProtectedRoute = ({ children, allowedRoles = [] }) => {
 };
 
 function AppRoutes() {
-  const { isAuthenticated, userRole } = useAuth();
+  const { isAuthenticated } = useAuth();
 
   return (
     <>

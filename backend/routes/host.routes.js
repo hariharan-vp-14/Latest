@@ -2,6 +2,7 @@ const express = require("express");
 const hostController = require("../controllers/host.controllers");
 const { body, validationResult } = require("express-validator");
 const { authMiddleware } = require("../middleware/auth.middleware");
+const roleMiddleware = require("../middleware/role.middleware");
 
 const router = express.Router();
 
@@ -125,13 +126,13 @@ router.post(
 );
 
 /* ================= PROFILE ================= */
-router.get("/profile", authMiddleware, hostController.getHostProfile);
+router.get("/profile", authMiddleware, roleMiddleware("host"), hostController.getHostProfile);
 
 /* ================= UPDATE PROFILE ================= */
-router.put("/profile", authMiddleware, hostController.updateHostProfile);
+router.put("/profile", authMiddleware, roleMiddleware("host"), hostController.updateHostProfile);
 
 /* ================= LOGOUT ================= */
-router.get("/logout", authMiddleware, hostController.logoutHost);
+router.get("/logout", authMiddleware, roleMiddleware("host"), hostController.logoutHost);
 
 /* ================= REFRESH TOKEN ================= */
 router.post("/refresh-token", hostController.refreshAccessToken);

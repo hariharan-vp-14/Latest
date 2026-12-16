@@ -7,6 +7,7 @@ const blackListTokenModel = require("../models/blacklistToken.model");
 const { generateAccessToken, generateRefreshToken } = require("../utils/token");
 const { validationResult } = require("express-validator");
 const crypto = require("crypto");
+const jwt = require("jsonwebtoken");
 
 /* ================= REGISTER USER ================= */
 module.exports.registerUser = async (req, res) => {
@@ -49,8 +50,8 @@ module.exports.registerUser = async (req, res) => {
       isVerified: true
     });
 
-    const accessToken = generateAccessToken({ id: user._id, role: "User" });
-    const refreshToken = generateRefreshToken({ id: user._id, role: "User" });
+    const accessToken = generateAccessToken({ _id: user._id, role: "user" });
+    const refreshToken = generateRefreshToken({ _id: user._id, role: "user" });
 
     await RefreshToken.create({
       userId: user._id,
@@ -74,7 +75,7 @@ module.exports.registerUser = async (req, res) => {
 
     const userResponse = user.toObject();
     delete userResponse.password;
-    userResponse.role = "User";
+    userResponse.role = "user";
 
     res.status(201).json({
       success: true,
@@ -110,8 +111,8 @@ module.exports.loginUser = async (req, res) => {
       return res.status(401).json({ success: false, message: "Invalid email or password" });
     }
 
-    const accessToken = generateAccessToken({ _id: user._id, role: "User" });
-    const refreshToken = generateRefreshToken({ _id: user._id, role: "User" });
+    const accessToken = generateAccessToken({ _id: user._id, role: "user" });
+    const refreshToken = generateRefreshToken({ _id: user._id, role: "user" });
 
     await RefreshToken.create({
       userId: user._id,
@@ -129,7 +130,7 @@ module.exports.loginUser = async (req, res) => {
 
     const userResponse = user.toObject();
     delete userResponse.password;
-    userResponse.role = "User";
+    userResponse.role = "user";
 
     res.status(200).json({
       success: true,
@@ -162,6 +163,11 @@ module.exports.refreshAccessToken = async (req, res) => {
       return res.status(401).json({ success: false, message: "Token expired" });
     }
 
+    const payload = jwt.verify(token, process.env.JWT_REFRESH_SECRET);
+    if (payload.role !== "user" || String(payload._id) !== String(storedToken.userId)) {
+      return res.status(403).json({ success: false, message: "Invalid refresh token" });
+    }
+
     const user = await userModel.findById(storedToken.userId);
     if (!user) {
       return res.status(401).json({ success: false, message: "User not found" });
@@ -169,13 +175,13 @@ module.exports.refreshAccessToken = async (req, res) => {
 
     const accessToken = generateAccessToken({
       _id: user._id,
-      role: "User"
+      role: "user"
     });
 
     // 🔄 Generate new refresh token to extend session
     const newRefreshToken = generateRefreshToken({
       _id: user._id,
-      role: "User"
+      role: "user"
     });
 
     // Update refresh token in database
@@ -199,7 +205,7 @@ module.exports.refreshAccessToken = async (req, res) => {
     const userResponse = user.toObject();
     delete userResponse.password;
     // Add role to response for consistency with frontend
-    userResponse.role = 'User';
+    userResponse.role = "user";
 
     res.status(200).json({
       success: true,
@@ -287,34 +293,40 @@ module.exports.getUserProfile = async (req, res) => {
 ================================================= */
 module.exports.updateUserProfile = async (req, res) => {
   const { fullname, email } = req.body;
-
-  const user = req.user;
-
+  const updates = {};
   if (fullname) {
-    user.fullname.firstname = fullname.firstname;
-    user.fullname.lastname = fullname.lastname;
+    updates.fullname = {
+      firstname: fullname.firstname,
+      lastname: fullname.lastname,
+    };
   }
-  if (email) {
-    user.email = email;
+  if (email) updates.email = email;
+
+  const user = await userModel.findByIdAndUpdate(req.user.id, updates, {
+    new: true,
+    runValidators: true,
+  }).select("-password");
+
+  if (!user) {
+    return res.status(404).json({ message: "User not found" });
   }
 
-  await user.save();
-
-  res.json({ user: user });
+  res.json({ user: { ...user.toObject(), role: "user" } });
 };
 
 /* =================================================
    LOGOUT USER
 ================================================= */
 module.exports.logoutUser = async (req, res) => {
-  const token =
-    req.cookies?.token || req.headers.authorization?.split(" ")[1];
-
-  if (token) {
-    await blackListTokenModel.create({ token });
+  const refreshToken = req.cookies?.refreshToken;
+  if (refreshToken) {
+    await RefreshToken.deleteOne({ token: refreshToken, userModel: "User" });
+  }
+  if (req.accessToken) {
+    await blackListTokenModel.create({ token: req.accessToken });
   }
 
-  res.clearCookie("token");
+  res.clearCookie("refreshToken");
 
   res.status(200).json({ message: "Logged out successfully" });
 };
